@@ -10,6 +10,7 @@ import feedparser
 import httpx
 from rich.console import Console
 
+from src.ai.enricher import ContentEnricher
 from src.models import Config, ContentItem, FilteringConfig, GitHubSourceConfig, SourceType
 from src.orchestrator import HorizonOrchestrator
 from src.scrapers.github import GitHubScraper
@@ -143,3 +144,18 @@ def test_one_model_does_everything_without_enrichment_model():
         Path("data/config.github.json").read_text(encoding="utf-8")
     ).ai.model_copy(update={"enrichment_model": None})
     assert ai.for_enrichment().model == ai.model
+
+
+def test_search_results_without_a_full_address_are_not_citable(monkeypatch):
+    class FakeSearch:
+        def text(self, query, max_results):
+            return [
+                {"title": "Good", "href": "https://e.com/a", "body": "x"},
+                {"title": "Redirect", "href": "/go/v1/abc", "body": "y"},
+                {"title": "Missing", "href": None, "body": "z"},
+            ]
+
+    monkeypatch.setattr("src.ai.enricher.DDGS", FakeSearch)
+    results = asyncio.run(ContentEnricher(None)._web_search("q"))
+    assert [r["url"] for r in results] == ["https://e.com/a", "", ""]
+    assert [r["body"] for r in results] == ["x", "y", "z"]
