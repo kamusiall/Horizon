@@ -61,6 +61,10 @@ After scoring, items are filtered by `filtering.ai_score_threshold` (default: `7
 `max_items` caps the merged result. Both fields are optional; without them,
 scoring and filtering behave as before.
 
+`skip_published_days` (default: `0`, off) drops items whose URL was already published in a
+briefing in `docs/_posts` during the last N days, so the time window can be longer than the
+interval between runs without repeating news.
+
 Items scoring 9.0 or above are featured in the "Today's Highlights" section of the summary.
 
 ## Enrichment
