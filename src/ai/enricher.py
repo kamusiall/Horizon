@@ -86,8 +86,17 @@ class ContentEnricher:
         except Exception:
             return []
 
+        # Some results carry a relative redirect ("/go/v1/...") that is dead outside the search
+        # site. Keep their text as context, but blank the URL so they are never cited.
+        def absolute(url: str) -> str:
+            return url if url.startswith(("https://", "http://")) else ""
+
         return [
-            {"title": r.get("title", ""), "url": r.get("href", ""), "body": r.get("body", "")}
+            {
+                "title": r.get("title", ""),
+                "url": absolute(r.get("href") or ""),
+                "body": r.get("body", ""),
+            }
             for r in (results or [])
         ]
 
