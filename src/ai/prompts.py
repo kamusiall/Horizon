@@ -56,7 +56,11 @@ Consider:
 - Technical depth and novelty
 - Potential impact on the field
 - Quality of writing/presentation
-- Relevance to AI/ML and LLMs — model releases, research papers, agents, inference, training, tooling, datasets, and real-world applications. Down-weight content with no AI/ML angle.
+- Relevance to the reader, who follows two topics:
+  1. AI coding tools and agents: Claude Code, Codex and similar tools, agent design, skills, MCP, prompting, evaluation, agent security, cost, and new models or price changes that affect them.
+  2. Home Assistant: releases, breaking changes, security fixes, new integrations and features, and AI or MCP use with it.
+  Score content outside both topics 4 or lower, however popular it is. General AI research counts only when it changes how such tools are used.
+- Releases: score by what changes for a user. Security fixes, breaking changes and notable new features score 7 or higher; routine patch releases, dependency bumps and small bug fixes score 4 or lower.
 - Community discussion quality: insightful comments, diverse viewpoints, and debates increase value
 - Engagement signals: high upvotes/favorites with substantive discussion indicate community-validated importance
 """

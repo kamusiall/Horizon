@@ -68,6 +68,11 @@ class GitHubScraper(BaseScraper):
                 release_items = await self._fetch_repo_releases(
                     source.owner, source.repo, since
                 )
+                if not source.include_prereleases:
+                    release_items = [i for i in release_items if not i.metadata.get("prerelease")]
+                if source.category:
+                    for item in release_items:
+                        item.metadata["category"] = source.category
                 items.extend(release_items)
 
         return items

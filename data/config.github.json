@@ -8,8 +8,8 @@
     "temperature": 0.3,
     "max_tokens": 4096,
     "throttle_sec": 0,
-    "analysis_concurrency": 1,
-    "enrichment_concurrency": 1
+    "analysis_concurrency": 4,
+    "enrichment_concurrency": 3
   },
   "email": {
     "enabled": false,
@@ -25,20 +25,129 @@
   "sources": {
     "github": [
       {
-        "type": "user_events",
-        "username": "torvalds",
-        "enabled": true
+        "type": "repo_releases",
+        "owner": "openai",
+        "repo": "codex-plugin-cc",
+        "enabled": true,
+        "category": "ai-agents",
+        "include_prereleases": false
       },
       {
         "type": "repo_releases",
-        "owner": "astral-sh",
-        "repo": "uv",
-        "enabled": true
+        "owner": "mattpocock",
+        "repo": "skills",
+        "enabled": true,
+        "category": "ai-agents",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "mattpocock",
+        "repo": "sandcastle",
+        "enabled": true,
+        "category": "ai-agents",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "cursor",
+        "repo": "plugins",
+        "enabled": true,
+        "category": "ai-agents",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "obra",
+        "repo": "superpowers",
+        "enabled": true,
+        "category": "ai-agents",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "openai",
+        "repo": "openai-agents-python",
+        "enabled": true,
+        "category": "agent-libraries",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "anthropics",
+        "repo": "claude-agent-sdk-python",
+        "enabled": true,
+        "category": "agent-libraries",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "google",
+        "repo": "adk-python",
+        "enabled": true,
+        "category": "agent-libraries",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "microsoft",
+        "repo": "agent-framework",
+        "enabled": true,
+        "category": "agent-libraries",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "strands-agents",
+        "repo": "sdk-python",
+        "enabled": true,
+        "category": "agent-libraries",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "modelcontextprotocol",
+        "repo": "modelcontextprotocol",
+        "enabled": true,
+        "category": "ai-agents",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "home-assistant",
+        "repo": "core",
+        "enabled": true,
+        "category": "home-assistant",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "homeassistant-ai",
+        "repo": "ha-mcp",
+        "enabled": true,
+        "category": "home-assistant",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "home-assistant",
+        "repo": "supervisor",
+        "enabled": true,
+        "category": "home-assistant",
+        "include_prereleases": false
+      },
+      {
+        "type": "repo_releases",
+        "owner": "home-assistant",
+        "repo": "operating-system",
+        "enabled": true,
+        "category": "home-assistant",
+        "include_prereleases": false
       }
     ],
     "hackernews": {
       "enabled": true,
-      "fetch_top_stories": 20,
+      "fetch_top_stories": 50,
       "min_score": 100
     },
     "rss": [
@@ -46,17 +155,53 @@
         "name": "Simon Willison",
         "url": "https://simonwillison.net/atom/everything/",
         "enabled": true,
-        "category": "ai-tools"
+        "category": "ai-agents"
       },
       {
-        "name": "LWN.net (subscriber full-text)",
-        "url": "https://lwn.net/headlines/full_text?key=${LWN_KEY}",
-        "enabled": false,
-        "category": "linux"
+        "name": "Claude Code changelog",
+        "url": "https://code.claude.com/docs/en/changelog/rss.xml",
+        "enabled": true,
+        "category": "ai-agents"
+      },
+      {
+        "name": "Codex changelog",
+        "url": "https://developers.openai.com/codex/changelog/rss.xml",
+        "enabled": true,
+        "category": "ai-agents"
+      },
+      {
+        "name": "Anthropic Engineering (community mirror)",
+        "url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml",
+        "enabled": true,
+        "category": "ai-agents"
+      },
+      {
+        "name": "OpenAI developer blog (community mirror)",
+        "url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_openai_developer.xml",
+        "enabled": true,
+        "category": "ai-agents"
+      },
+      {
+        "name": "MCP blog",
+        "url": "https://blog.modelcontextprotocol.io/index.xml",
+        "enabled": true,
+        "category": "ai-agents"
+      },
+      {
+        "name": "Home Assistant blog",
+        "url": "https://www.home-assistant.io/atom.xml",
+        "enabled": true,
+        "category": "home-assistant"
+      },
+      {
+        "name": "Home Assistant forum: MCP",
+        "url": "https://community.home-assistant.io/tag/mcp.rss",
+        "enabled": true,
+        "category": "home-assistant"
       }
     ],
     "reddit": {
-      "enabled": true,
+      "enabled": false,
       "subreddits": [
         {
           "subreddit": "MachineLearning",
@@ -80,7 +225,12 @@
     "twitter": {
       "enabled": false,
       "mode": "apify",
-      "users": ["karpathy", "ylecun", "OpenAI", "AnthropicAI"],
+      "users": [
+        "karpathy",
+        "ylecun",
+        "OpenAI",
+        "AnthropicAI"
+      ],
       "fetch_limit": 100,
       "fetch_reply_text": false,
       "max_replies_per_tweet": 3,
@@ -98,14 +248,26 @@
           "provider": "yfinance",
           "fetch_limit": 20,
           "category": "equities",
-          "symbols": ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA"]
+          "symbols": [
+            "AAPL",
+            "MSFT",
+            "NVDA",
+            "GOOGL",
+            "AMZN",
+            "META",
+            "TSLA"
+          ]
         }
       ]
     },
     "ossinsight": {
       "enabled": false,
       "period": "past_24_hours",
-      "languages": ["All", "Python", "TypeScript"],
+      "languages": [
+        "All",
+        "Python",
+        "TypeScript"
+      ],
       "keywords": [],
       "min_stars": 10,
       "max_items": 30
@@ -113,11 +275,27 @@
   },
   "filtering": {
     "ai_score_threshold": 6.0,
-    "time_window_hours": 24,
-    "max_items": null,
-    "category_groups": {},
+    "time_window_hours": 48,
+    "max_items": 10,
+    "category_groups": {
+      "home-assistant": {
+        "name": "Home Assistant",
+        "limit": 4,
+        "categories": [
+          "home-assistant"
+        ]
+      },
+      "agent-libraries": {
+        "name": "Agent libraries",
+        "limit": 2,
+        "categories": [
+          "agent-libraries"
+        ]
+      }
+    },
     "default_group": "other",
-    "default_group_limit": null
+    "default_group_limit": null,
+    "skip_published_days": 7
   },
   "webhook": {
     "enabled": false,

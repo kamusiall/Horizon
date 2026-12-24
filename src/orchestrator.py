@@ -1,9 +1,11 @@
 """Main orchestrator coordinating the entire workflow."""
 
 import asyncio
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import List, Dict, Optional
 from urllib.parse import urlparse
 import httpx
@@ -98,6 +100,18 @@ class HorizonOrchestrator:
                     f"🔗 Merged {len(all_items) - len(merged_items)} cross-source duplicates "
                     f"→ {len(merged_items)} unique items\n"
                 )
+
+            # 3.5 Drop items that an earlier briefing already published
+            new_items = self.drop_published(merged_items)
+            if len(new_items) < len(merged_items):
+                self.console.print(
+                    f"⏭️  Skipped {len(merged_items) - len(new_items)} already published items "
+                    f"→ {len(new_items)} new items\n"
+                )
+            merged_items = new_items
+            if not merged_items:
+                self.console.print("[yellow]Nothing new since the last briefing. Exiting.[/yellow]")
+                return
 
             # 4. Analyze with AI
             analyzed_items = await self._analyze_content(merged_items)
@@ -356,6 +370,37 @@ class HorizonOrchestrator:
             return meta["watchlist"]
         return item.author or "unknown"
 
+    def drop_published(
+        self,
+        items: List[ContentItem],
+        posts_dir: Path = Path("docs/_posts"),
+        today: Optional[date] = None,
+    ) -> List[ContentItem]:
+        """Drop items whose URL is an entry of a briefing from the last N days.
+
+        N is ``filtering.skip_published_days``. A briefing dated today is ignored, so running
+        twice on one day rebuilds that day's briefing instead of emptying it.
+        """
+        days = self.config.filtering.skip_published_days
+        if days <= 0 or not posts_dir.is_dir():
+            return items
+        today = today or datetime.now(timezone.utc).date()
+
+        def key(url: str) -> str:
+            # Keep the fragment: changelog entries can differ only by it.
+            return url.rstrip("/")
+
+        published = set()
+        for post in posts_dir.glob("*-summary-*.md"):
+            try:
+                age = (today - date.fromisoformat(post.name[:10])).days
+            except ValueError:
+                continue
+            if 1 <= age <= days:
+                text = post.read_text(encoding="utf-8")
+                published.update(key(u) for u in re.findall(r"^## \[.*\]\((\S+)\) ", text, re.M))
+        return [item for item in items if key(str(item.url)) not in published]
+
     def merge_cross_source_duplicates(self, items: List[ContentItem]) -> List[ContentItem]:
         """Merge items that point to the same URL from different sources.
 
@@ -371,12 +416,17 @@ class HorizonOrchestrator:
         """
         def normalize_url(url: str) -> str:
             parsed = urlparse(str(url))
-            # Strip www prefix, trailing slashes, and fragments
+            # Strip www prefix, trailing slashes and tracking parameters. Keep the rest of the
+            # query and the fragment: changelog entries (page#version) and Hacker News posts
+            # (item?id=...) differ only there.
             host = parsed.hostname or ""
             if host.startswith("www."):
                 host = host[4:]
             path = parsed.path.rstrip("/")
-            return f"{host}{path}"
+            query = "&".join(
+                p for p in parsed.query.split("&") if p and not p.startswith("utm_")
+            )
+            return f"{host}{path}?{query}#{parsed.fragment}"
 
         # Group by normalized URL
         url_groups: Dict[str, List[ContentItem]] = {}

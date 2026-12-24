@@ -122,6 +122,8 @@ class GitHubSourceConfig(BaseModel):
     owner: Optional[str] = None
     repo: Optional[str] = None
     enabled: bool = True
+    category: Optional[str] = None
+    include_prereleases: bool = True
 
 
 class HackerNewsConfig(BaseModel):
@@ -382,6 +384,8 @@ class FilteringConfig(BaseModel):
     category_groups: Dict[str, CategoryGroupConfig] = Field(default_factory=dict)
     default_group: str = "other"
     default_group_limit: Optional[int] = Field(default=None, gt=0)
+    # Skip items already published in docs/_posts during the last N days (0 = off).
+    skip_published_days: int = Field(default=0, ge=0)
 
 
 class Config(BaseModel):
