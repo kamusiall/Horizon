@@ -37,6 +37,8 @@ Common API key variable names:
 | Doubao | `DOUBAO_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
 
+Set the optional `ai.enrichment_model` to write the summaries with a different model from the same provider. Without it, `ai.model` does everything. It does not affect providers in `provider_chain` that have a default model.
+
 **Anthropic Claude**:
 
 ```json

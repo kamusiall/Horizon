@@ -109,3 +109,37 @@ def test_feed_text_uses_full_content_when_summary_is_only_a_version():
     assert [scraper._extract_content(e) for e in feed.entries] == [
         "Adds a sandbox option.", "Only a summary.",
     ]
+
+
+def test_summaries_use_the_enrichment_model(monkeypatch):
+    config = Config.model_validate_json(
+        Path("data/config.github.json").read_text(encoding="utf-8")
+    )
+    used = []
+
+    class FakeStage:
+        def __init__(self, client):
+            pass
+
+        async def analyze_batch(self, items):
+            return items
+
+        async def enrich_batch(self, items):
+            pass
+
+    monkeypatch.setattr("src.orchestrator.create_ai_client", lambda ai: used.append(ai.model))
+    monkeypatch.setattr("src.orchestrator.ContentAnalyzer", FakeStage)
+    monkeypatch.setattr("src.orchestrator.ContentEnricher", FakeStage)
+    o = orchestrator(0)
+    o.config = config
+    items = [item("https://e.com/a")]
+    asyncio.run(o._analyze_content(items))
+    asyncio.run(o._enrich_important_items(items))
+    assert used == ["mistralai/mistral-5-flash", "openai/gpt-6.1-terra"]
+
+
+def test_one_model_does_everything_without_enrichment_model():
+    ai = Config.model_validate_json(
+        Path("data/config.github.json").read_text(encoding="utf-8")
+    ).ai.model_copy(update={"enrichment_model": None})
+    assert ai.for_enrichment().model == ai.model
