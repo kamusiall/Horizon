@@ -101,6 +101,8 @@ class AIConfig(BaseModel):
     provider: AIProvider
     provider_chain: Optional[str] = None
     model: str
+    # Model that writes the summaries; `model` is used when unset
+    enrichment_model: Optional[str] = None
     base_url: Optional[str] = None
     api_key_env: str
     temperature: float = 0.3
@@ -112,6 +114,12 @@ class AIConfig(BaseModel):
     # Azure OpenAI specific; required when provider == AZURE
     azure_endpoint_env: Optional[str] = None
     api_version: Optional[str] = None
+
+    def for_enrichment(self) -> "AIConfig":
+        """Return the config to use for the summary-writing pass."""
+        if not self.enrichment_model:
+            return self
+        return self.model_copy(update={"model": self.enrichment_model})
 
 
 class GitHubSourceConfig(BaseModel):

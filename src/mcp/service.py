@@ -402,7 +402,7 @@ class HorizonPipelineService:
         if not items:
             raise HorizonMcpError(code="HZ_EMPTY_INPUT", message="No items available for enrichment.")
 
-        ai_client = ctx.runtime.create_ai_client(ctx.config.ai)
+        ai_client = ctx.runtime.create_ai_client(ctx.config.ai.for_enrichment())
         enricher = ctx.runtime.ContentEnricher(ai_client)
         await enricher.enrich_batch(items)
 
