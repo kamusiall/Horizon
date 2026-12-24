@@ -196,13 +196,8 @@ class RSSScraper(BaseScraper):
         Returns:
             str: Extracted text content
         """
-        # Try different content fields
-        if "summary" in entry:
-            return entry.summary
-        if "description" in entry:
-            return entry.description
-        if "content" in entry and entry.content:
-            # content is usually a list
-            return entry.content[0].get("value", "")
-
-        return ""
+        # Some feeds (the Codex changelog) put only a version number in the summary and the
+        # full text in content, so take the longest field; the summary wins a tie.
+        candidates = [entry.get("summary"), entry.get("description")]
+        candidates += [part.get("value") for part in entry.get("content") or []]
+        return max((c for c in candidates if c), key=len, default="")
