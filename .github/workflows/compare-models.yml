@@ -70,19 +70,7 @@ jobs:
           ORG: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ACCOUNT: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           WORKSPACE: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
-        run: |
-          set -euo pipefail
-          jwt=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" | jq -er .value)
-          echo "::add-mask::$jwt"
-          token=$(jq -n --arg jwt "$jwt" '{grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-              assertion: $jwt, federation_rule_id: env.RULE, organization_id: env.ORG,
-              service_account_id: env.ACCOUNT, workspace_id: env.WORKSPACE}' \
-            | curl -sS https://api.anthropic.com/v1/oauth/token -H "content-type: application/json" --data @- \
-            | jq -er '.access_token // error("sign-in refused: " + (.error.message? // "no reason given"))')
-          echo "::add-mask::$token"
-          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
-          ANTHROPIC_AUTH_TOKEN="$token" uv run horizon
+        run: scripts/run_with_claude.sh
 
       - name: Find today's briefing
         id: post
