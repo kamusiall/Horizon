@@ -116,6 +116,7 @@ def test_summaries_use_the_enrichment_model(monkeypatch):
     config = Config.model_validate_json(
         Path("data/config.github.json").read_text(encoding="utf-8")
     )
+    config.ai.enrichment_model = "writer"
     used = []
 
     class FakeStage:
@@ -136,7 +137,7 @@ def test_summaries_use_the_enrichment_model(monkeypatch):
     items = [item("https://e.com/a")]
     asyncio.run(o._analyze_content(items))
     asyncio.run(o._enrich_important_items(items))
-    assert used == ["mistralai/mistral-5-flash", "openai/gpt-6.1-terra"]
+    assert used == ["claude-opus-5-6", "writer"]
 
 
 def test_one_model_does_everything_without_enrichment_model():

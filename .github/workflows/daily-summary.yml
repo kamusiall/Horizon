@@ -7,6 +7,11 @@ on:
     # after 00:00 UTC: the post is named by UTC date and a second run that day replaces it.
     - cron: '23 0 * * *'
   workflow_dispatch:      # Allow manual trigger
+    inputs:
+      publish:
+        description: Publish the briefing (replaces today's)
+        type: boolean
+        default: true
 
 concurrency:
   group: daily-summary
@@ -18,6 +23,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write  # lets GitHub vouch for this run to Anthropic
     outputs:
       post: ${{ steps.post.outputs.post }}
 
@@ -52,12 +58,32 @@ jobs:
       - name: Prepare GitHub Actions config
         run: cp data/config.github.json data/config.json
 
-      - name: Run Horizon
+      - name: Run Horizon with Claude
+        id: claude
+        continue-on-error: true  # the next step takes over
+        timeout-minutes: 12
         env:
-          # ai.api_key_env in data/config.github.json is OPENROUTER_API_KEY.
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}  # read-only here; raises the release API rate limit
-        run: uv run horizon
+          RULE: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+          ORG: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+          ACCOUNT: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          WORKSPACE: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+        run: scripts/run_with_claude.sh
+
+      - name: Run Horizon with OpenRouter (backup)
+        if: steps.claude.outcome == 'failure'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+          echo "::warning::Claude was not available; this briefing was written through OpenRouter"
+          rm -f "docs/_posts/$(date -u +%F)-summary-en.md"
+          jq '.ai += {provider: "openai", model: "mistralai/mistral-5-flash",
+            enrichment_model: "openai/gpt-6.1-terra", api_key_env: "OPENROUTER_API_KEY",
+            base_url: "https://openrouter.ai/api/v1", max_tokens: 4096}' \
+            data/config.github.json > data/config.json
+          uv run horizon
 
       - name: Find today's briefing
         id: post
@@ -75,7 +101,7 @@ jobs:
 
   publish:
     needs: summarize
-    if: needs.summarize.outputs.post
+    if: needs.summarize.outputs.post && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
