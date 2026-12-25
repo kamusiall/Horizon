@@ -11,8 +11,10 @@ from .client import AIClient
 from .prompts import CONTENT_ANALYSIS_SYSTEM, CONTENT_ANALYSIS_USER
 from .utils import parse_json_response
 from ..models import ContentItem
+from ..selection import QUESTIONS, checklist_score, readable
 
 DEFAULT_THROTTLE_SEC = 0.0
+TEXT_LIMIT = 6000
 
 
 class ContentAnalyzer:
@@ -92,9 +94,9 @@ class ContentAnalyzer:
             content_text = item.content
             if "--- Top Comments ---" in content_text:
                 main, comments_part = content_text.split("--- Top Comments ---", 1)
-                content_section = f"Content: {main.strip()[:800]}"
+                content_section = f"Content: {readable(main, TEXT_LIMIT)}"
             else:
-                content_section = f"Content: {content_text[:1000]}"
+                content_section = f"Content: {readable(content_text, TEXT_LIMIT)}"
 
         # Prepare discussion section (comments, engagement)
         discussion_parts = []
@@ -156,7 +158,12 @@ class ContentAnalyzer:
             return
 
         # Update item with analysis results
-        item.ai_score = float(result.get("score", 0))
+        answers = {question: result.get(question) for question in QUESTIONS}
+        unanswered = [q for q, answer in answers.items() if not isinstance(answer, bool)]
+        if unanswered:
+            raise ValueError(f"no yes/no answer to {', '.join(unanswered)}")
+        item.metadata["checklist"] = answers
+        item.ai_score = checklist_score(answers)
         item.ai_reason = result.get("reason", "")
         item.ai_summary = result.get("summary", item.title)
         item.ai_tags = result.get("tags", [])

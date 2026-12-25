@@ -1,8 +1,9 @@
 """Core data models for Horizon."""
 
+import re
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional, List, Dict, Any, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, HttpUrl, Field, field_validator
 
 
@@ -385,6 +386,29 @@ class CategoryGroupConfig(BaseModel):
     categories: List[str] = Field(min_length=1)
 
 
+class SelectionRule(BaseModel):
+    """Decides an item without the AI. Every condition given must fit; the first fitting rule wins."""
+
+    name: str
+    action: Literal["must", "also"]  # always in the briefing / only a link under "Also released"
+    sources: List[str] = Field(default_factory=list)  # e.g. "github", "rss", "hackernews"
+    feeds: List[str] = Field(default_factory=list)  # RSS feed names
+    categories: List[str] = Field(default_factory=list)
+    title: Optional[str] = None  # regular expressions, searched in the title...
+    text: Optional[str] = None  # ...and in the text without HTML tags and link addresses
+    not_text: Optional[str] = None
+
+    @field_validator("title", "text", "not_text")
+    @classmethod
+    def _valid_pattern(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None:
+            try:
+                re.compile(value)
+            except re.error as e:
+                raise ValueError(f"not a valid regular expression: {e}") from e
+        return value
+
+
 class FilteringConfig(BaseModel):
     """Content filtering configuration."""
 
@@ -396,6 +420,7 @@ class FilteringConfig(BaseModel):
     default_group_limit: Optional[int] = Field(default=None, gt=0)
     # Skip items already published in docs/_posts during the last N days (0 = off).
     skip_published_days: int = Field(default=0, ge=0)
+    rules: List[SelectionRule] = Field(default_factory=list)
 
 
 class Config(BaseModel):

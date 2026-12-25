@@ -12,6 +12,7 @@ import httpx
 from rich.console import Console
 
 from .models import Config, ContentItem
+from .selection import ALSO, apply_rules, decision_records, is_must
 from .storage.manager import StorageManager
 from .services.email import EmailManager
 from .services.webhook import WebhookNotifier
@@ -25,7 +26,7 @@ from .scrapers.twitter_playwright import TwitterPlaywrightScraper
 from .scrapers.openbb import OpenBBScraper
 from .scrapers.ossinsight import OSSInsightScraper
 from .ai.client import create_ai_client
-from .ai.analyzer import ContentAnalyzer
+from .ai.analyzer import TEXT_LIMIT, ContentAnalyzer
 from .ai.summarizer import DailySummarizer
 from .ai.enricher import ContentEnricher
 from .ai.tokens import get_usage_snapshot
@@ -113,9 +114,21 @@ class HorizonOrchestrator:
                 self.console.print("[yellow]Nothing new since the last briefing. Exiting.[/yellow]")
                 return
 
+            # 3.6 Fixed rules decide some items without the AI
+            apply_rules(merged_items, self.config.filtering.rules)
+            must_items = [i for i in merged_items if is_must(i)]
+            also_items = [i for i in merged_items if i.metadata.get("rule_action") == ALSO]
+            undecided = [i for i in merged_items if "rule_action" not in i.metadata]
+            for item in must_items:
+                self.console.print(f"📌 {item.metadata['rule']}: {item.title}", markup=False)
+            self.console.print(
+                f"📏 Rules: {len(must_items)} always in, {len(also_items)} only listed, "
+                f"{len(undecided)} for the AI\n"
+            )
+
             # 4. Analyze with AI
-            analyzed_items = await self._analyze_content(merged_items)
-            self.console.print(f"🤖 Analyzed {len(analyzed_items)} items with AI\n")
+            analyzed_items = must_items + await self._analyze_content(undecided)
+            self.console.print(f"🤖 Analyzed {len(undecided)} items with AI\n")
 
             # 5. Filter by score threshold
             threshold = self.config.filtering.ai_score_threshold
@@ -123,7 +136,8 @@ class HorizonOrchestrator:
                 item for item in analyzed_items
                 if item.ai_score and item.ai_score >= threshold
             ]
-            important_items.sort(key=lambda x: x.ai_score or 0, reverse=True)
+            important_items.sort(key=lambda x: (is_must(x), x.ai_score or 0), reverse=True)
+            passed_items = important_items
 
             self.console.print(
                 f"⭐️ {len(important_items)} items scored ≥ {threshold}\n"
@@ -144,6 +158,12 @@ class HorizonOrchestrator:
             # 5.7 Apply per-category and global digest limits before enrichment
             balanced_result = self.apply_balanced_digest(important_items)
             important_items = balanced_result.items
+            self.storage.save_decisions(
+                datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                decision_records(
+                    merged_items, passed_items, deduped_items, important_items, TEXT_LIMIT
+                ),
+            )
 
             # Show per-sub-source selection breakdown
             selected_counts: Dict[str, int] = defaultdict(int)
@@ -161,7 +181,9 @@ class HorizonOrchestrator:
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             for lang in self.config.ai.languages:
                 summarizer = DailySummarizer()
-                summary = await summarizer.generate_summary(important_items, today, len(all_items), language=lang)
+                summary = await summarizer.generate_summary(
+                    important_items, today, len(all_items), language=lang, also_released=also_items
+                )
 
                 # Save to data/summaries/
                 summary_path = self.storage.save_daily_summary(today, summary, language=lang)
@@ -398,7 +420,10 @@ class HorizonOrchestrator:
                 continue
             if 1 <= age <= days:
                 text = post.read_text(encoding="utf-8")
-                published.update(key(u) for u in re.findall(r"^## \[.*\]\((\S+)\) ", text, re.M))
+                # "## [" is a story, "- [" a line under "Also released"
+                published.update(
+                    key(u) for u in re.findall(r"^(?:##|-) \[.*\]\((\S+)\) ", text, re.M)
+                )
         return [item for item in items if key(str(item.url)) not in published]
 
     def merge_cross_source_duplicates(self, items: List[ContentItem]) -> List[ContentItem]:
@@ -522,6 +547,8 @@ class HorizonOrchestrator:
                 if dup_idx == primary_idx:
                     continue
                 dup = items[dup_idx]
+                if is_must(dup) and not is_must(primary):
+                    continue  # the AI may not drop what a rule put in
                 # Merge comments/content from the duplicate into the primary
                 if dup.content:
                     if not primary.content or dup.content not in primary.content:
@@ -556,7 +583,7 @@ class HorizonOrchestrator:
 
         sorted_items = sorted(
             items,
-            key=lambda item: item.ai_score or 0,
+            key=lambda item: (is_must(item), item.ai_score or 0),
             reverse=True,
         )
 
@@ -595,14 +622,15 @@ class HorizonOrchestrator:
             else:
                 limit = filtering.default_group_limit
 
-            if limit is not None and group_counts[group_key] >= limit:
+            if limit is not None and group_counts[group_key] >= limit and not is_must(item):
                 continue
 
             selected.append((item, group_key))
             group_counts[group_key] += 1
 
         if max_items is not None:
-            selected = selected[:max_items]
+            must_count = sum(is_must(item) for item, _ in selected)
+            selected = selected[:max(max_items, must_count)]
 
         final_counts: Dict[str, int] = defaultdict(int)
         for _, group_key in selected:

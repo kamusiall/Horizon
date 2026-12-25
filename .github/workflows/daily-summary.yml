@@ -99,6 +99,14 @@ jobs:
           path: ${{ steps.post.outputs.post }}
           retention-days: 7
 
+      - name: Upload decisions   # why each item is in or out, to check and tune the rules
+        if: always() && hashFiles('data/decisions/*.json')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: decisions
+          path: data/decisions/*.json
+          retention-days: 90
+
   publish:
     needs: summarize
     if: needs.summarize.outputs.post && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)

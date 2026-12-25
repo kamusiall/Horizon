@@ -22,6 +22,7 @@ from .prompts import (
 )
 from .utils import parse_json_response
 from ..models import ContentItem
+from ..selection import readable
 
 
 class ContentEnricher:
@@ -159,10 +160,10 @@ class ContentEnricher:
         if item.content:
             if "--- Top Comments ---" in item.content:
                 main, comments_part = item.content.split("--- Top Comments ---", 1)
-                content_text = main.strip()[:4000]
+                content_text = readable(main, 6000)
                 comments_text = comments_part.strip()[:2000]
             else:
-                content_text = item.content[:4000]
+                content_text = readable(item.content, 6000)
 
         # Step 1: AI identifies concepts to explain
         queries = await self._extract_concepts(item, content_text)

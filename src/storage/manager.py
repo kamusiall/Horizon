@@ -117,6 +117,14 @@ class StorageManager:
 
         return filepath
 
+    def save_decisions(self, date: str, records: list) -> Path:
+        """Save why each item is in or out, to check and tune the selection later."""
+        folder = self.data_dir / "decisions"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{date}.json"
+        path.write_text(json.dumps(records, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        return path
+
     def load_subscribers(self) -> list:
         """Loads the list of email subscribers."""
         subscribers_path = self.data_dir / "subscribers.json"
