@@ -3,12 +3,13 @@
 import asyncio
 import json
 import re
+import secrets
 from typing import List, Optional
 from tenacity import retry, stop_after_attempt, wait_exponential
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, MofNCompleteColumn
 
 from .client import AIClient
-from .prompts import CONTENT_ANALYSIS_SYSTEM, CONTENT_ANALYSIS_USER
+from .prompts import CONTENT_ANALYSIS_ITEM, CONTENT_ANALYSIS_SYSTEM, CONTENT_ANALYSIS_USER
 from .utils import parse_json_response
 from ..models import ContentItem
 from ..selection import QUESTIONS, checklist_score, readable
@@ -43,24 +44,37 @@ class ContentAnalyzer:
         concurrency = getattr(config, "analysis_concurrency", 1)
         return max(concurrency, 1)
 
+    def _get_group_size(self) -> int:
+        """Return how many items share one request, clamped to 1 or above."""
+        config = getattr(self.client, "config", None)
+        return max(getattr(config, "analysis_group_size", 1), 1)
+
     async def analyze_batch(self, items: List[ContentItem]) -> List[ContentItem]:
         throttle_sec = self._get_throttle_sec()
         concurrency = self._get_concurrency()
         semaphore = asyncio.Semaphore(concurrency)
+        size = self._get_group_size()
+        groups = [items[i:i + size] for i in range(0, len(items), size)]
 
-        async def _process(item: ContentItem, index: int, progress_task) -> ContentItem:
+        async def _process(group: List[ContentItem], index: int, progress_task) -> None:
             async with semaphore:
-                try:
-                    await self._analyze_item(item)
-                except Exception as e:
-                    print(f"Error analyzing item {item.id}: {e}")
-                    item.ai_score = 0.0
-                    item.ai_reason = "Analysis failed"
-                    item.ai_summary = item.title
-                if throttle_sec > 0 and index < len(items) - 1:
+                left = group
+                if len(group) > 1:
+                    try:
+                        left = await self._ask(group)
+                    except Exception as e:
+                        print(f"Group of {len(group)} not judged ({type(e).__name__}); asking one by one")
+                for item in left:
+                    try:
+                        await self._analyze_item(item)
+                    except Exception as e:
+                        print(f"Error analyzing item {item.id}: {e}")
+                        item.ai_score = 0.0
+                        item.ai_reason = "Analysis failed"
+                        item.ai_summary = item.title
+                if throttle_sec > 0 and index < len(groups) - 1:
                     await asyncio.sleep(throttle_sec)
-            progress.advance(progress_task)
-            return item
+            progress.advance(progress_task, len(group))
 
         with Progress(
             SpinnerColumn(),
@@ -70,12 +84,9 @@ class ContentAnalyzer:
             transient=True,
         ) as progress:
             task = progress.add_task("Analyzing", total=len(items))
-            coros = [
-                _process(item, i, task) for i, item in enumerate(items)
-            ]
-            analyzed_items = await asyncio.gather(*coros)
+            await asyncio.gather(*(_process(group, i, task) for i, group in enumerate(groups)))
 
-        return analyzed_items
+        return items
 
     @retry(
         stop=stop_after_attempt(3),
@@ -87,6 +98,12 @@ class ContentAnalyzer:
         Args:
             item: Content item to analyze (modified in-place)
         """
+        if await self._ask([item]):
+            raise ValueError("no clear yes/no answers")
+
+    @staticmethod
+    def _item_prompt(item: ContentItem) -> str:
+        """The part of the request that describes one item."""
         # Prepare content section
         content_section = ""
         if item.content:
@@ -131,8 +148,7 @@ class ContentAnalyzer:
 
         discussion_section = "\n".join(discussion_parts) if discussion_parts else ""
 
-        # Generate user prompt
-        user_prompt = CONTENT_ANALYSIS_USER.format(
+        return CONTENT_ANALYSIS_ITEM.format(
             title=item.title,
             source=f"{item.source_type.value}",
             author=item.author or "Unknown",
@@ -141,29 +157,37 @@ class ContentAnalyzer:
             discussion_section=discussion_section
         )
 
-        # Get AI completion
+    async def _ask(self, items: List[ContentItem]) -> List[ContentItem]:
+        """Ask about the items in one request; returns those without a complete answer."""
+        marker = secrets.token_hex(4)  # untrusted text cannot guess it and pose as another item
         response = await self.client.complete(
             system=CONTENT_ANALYSIS_SYSTEM,
-            user=user_prompt,
+            user=CONTENT_ANALYSIS_USER.format(
+                count=len(items),
+                marker=marker,
+                items="\n\n".join(
+                    f"=== {marker} ITEM {n} ===\n{self._item_prompt(item)}"
+                    for n, item in enumerate(items, 1)
+                ),
+            ),
         )
-
-        # Parse JSON response with robust fallback
         result = self._parse_json_response(response)
-        if result is None:
-            print(f"Warning: could not parse analysis response for {item.id}, using defaults")
-            item.ai_score = 0.0
-            item.ai_reason = "Analysis response parse failed"
-            item.ai_summary = item.title
-            item.ai_tags = []
-            return
+        entries = result.get("items") if isinstance(result, dict) else None
+        by_number = {}
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict):
+                by_number.setdefault(entry.get("n"), []).append(entry)
 
-        # Update item with analysis results
-        answers = {question: result.get(question) for question in QUESTIONS}
-        unanswered = [q for q, answer in answers.items() if not isinstance(answer, bool)]
-        if unanswered:
-            raise ValueError(f"no yes/no answer to {', '.join(unanswered)}")
-        item.metadata["checklist"] = answers
-        item.ai_score = checklist_score(answers)
-        item.ai_reason = result.get("reason", "")
-        item.ai_summary = result.get("summary", item.title)
-        item.ai_tags = result.get("tags", [])
+        left = []
+        for n, item in enumerate(items, 1):
+            found = by_number.get(n, [])
+            answers = {q: found[0].get(q) for q in QUESTIONS} if len(found) == 1 else {}
+            if not answers or not all(isinstance(a, bool) for a in answers.values()):
+                left.append(item)
+                continue
+            item.metadata["checklist"] = answers
+            item.ai_score = checklist_score(answers)
+            item.ai_reason = found[0].get("reason") or ""
+            item.ai_summary = found[0].get("summary") or item.title
+            item.ai_tags = found[0].get("tags") or []
+        return left

@@ -1,7 +1,9 @@
 """AI client abstraction supporting multiple providers."""
 
+import asyncio
 import os
 import re
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 from openai import AsyncAzureOpenAI, AsyncOpenAI
@@ -102,6 +104,65 @@ class AIClient(ABC):
         pass
 
 
+class _Batches:
+    """Sends requests made at about the same time as one Message Batch (half price, no fixed speed).
+
+    `ask` returns None when the batch gives no answer; the caller then asks directly. All waiting
+    in one run shares one time limit, so a slow day costs money, not the briefing.
+    """
+
+    GATHER_SEC = 1.0
+    POLL_SEC = 15.0
+    _deadline: Optional[float] = None  # shared by every client of the run
+
+    def __init__(self, client: AsyncAnthropic, wait_sec: float):
+        self.client = client
+        self.wait_sec = wait_sec
+        self.waiting: list = []
+
+    async def ask(self, params: dict) -> Any:
+        if _Batches._deadline is None:
+            _Batches._deadline = time.monotonic() + self.wait_sec
+        if time.monotonic() >= _Batches._deadline:
+            return None
+        future = asyncio.get_running_loop().create_future()
+        self.waiting.append((params, future))
+        if len(self.waiting) == 1:
+            self.sender = asyncio.create_task(self._send())
+        return await future
+
+    async def _send(self) -> None:
+        await asyncio.sleep(self.GATHER_SEC)
+        group, self.waiting = self.waiting, []
+        answers: dict = {}
+        started = time.monotonic()
+        try:
+            answers = await self._run([params for params, _ in group])
+        except Exception as e:
+            print(f"Batch failed ({type(e).__name__}); asking directly")
+        finally:
+            print(f"Batch: {len(answers)} of {len(group)} answers in {time.monotonic() - started:.0f} s")
+            for n, (_, future) in enumerate(group):
+                if not future.done():
+                    future.set_result(answers.get(str(n)))
+
+    async def _run(self, requests: List[dict]) -> dict:
+        batch = await self.client.messages.batches.create(
+            requests=[{"custom_id": str(n), "params": params} for n, params in enumerate(requests)]
+        )
+        while batch.processing_status != "ended":
+            if time.monotonic() >= _Batches._deadline:
+                await self.client.messages.batches.cancel(batch.id)
+                return {}
+            await asyncio.sleep(self.POLL_SEC)
+            batch = await self.client.messages.batches.retrieve(batch.id)
+        return {
+            entry.custom_id: entry.result.message
+            async for entry in await self.client.messages.batches.results(batch.id)
+            if entry.result.type == "succeeded"
+        }
+
+
 class AnthropicClient(AIClient):
     """Client for Anthropic Claude models."""
 
@@ -127,6 +188,8 @@ class AnthropicClient(AIClient):
         self.model = config.model
         self.max_tokens = config.max_tokens
         self.effort = config.effort
+        minutes = getattr(config, "batch_wait_minutes", 0)
+        self.batches = _Batches(self.client, minutes * 60) if minutes else None
 
     async def complete(
         self,
@@ -146,18 +209,22 @@ class AnthropicClient(AIClient):
         Returns:
             str: Generated text
         """
-        kwargs = {"output_config": {"effort": self.effort}} if self.effort else {}
-        message = await self.client.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens if max_tokens is None else max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            **kwargs,
-        )
+        params = {
+            "model": self.model,
+            "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        if self.effort:
+            params["output_config"] = {"effort": self.effort}
+        message = await self.batches.ask(params) if self.batches else None
+        provider = "anthropic half-price batch" if message else "anthropic"
+        if message is None:
+            message = await self.client.messages.create(**params)
         usage = getattr(message, "usage", None)
         if usage is not None:
             record_usage(
-                "anthropic",
+                provider,
                 input_tokens=getattr(usage, "input_tokens", 0),
                 output_tokens=getattr(usage, "output_tokens", 0),
             )

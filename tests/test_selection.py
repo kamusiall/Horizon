@@ -85,11 +85,11 @@ def test_checklist_decides(yes, passes):
 
 def test_analyzer_needs_every_answer(monkeypatch):
     monkeypatch.setattr(ContentAnalyzer._analyze_item.retry, "sleep", lambda s: asyncio.sleep(0))
-    answers = {**NO, "on_topic": True, "new_capability": True, "summary": "s", "reason": "r"}
+    answers = {**NO, "n": 1, "on_topic": True, "new_capability": True, "summary": "s", "reason": "r"}
 
     class Client:
         async def complete(self, system, user):
-            return json.dumps(answers)
+            return json.dumps({"items": [answers]})
 
     good, bad = item("a"), item("b")
     asyncio.run(ContentAnalyzer(Client()).analyze_batch([good]))
@@ -108,9 +108,12 @@ def run_day(tmp_path, monkeypatch, items, answer, duplicates="[]", **filtering):
         async def complete(self, system, user):
             if "duplicates" in user:
                 return '{"duplicates": %s}' % duplicates
-            title = user.split("Title: ")[1].split("\n")[0]
-            seen.append(title)
-            return json.dumps({**NO, **dict.fromkeys(answer(title), True), "summary": title, "reason": "r"})
+            titles = [part.split("\n")[0] for part in user.split("\nTitle: ")[1:]]
+            seen.extend(titles)
+            return json.dumps({"items": [
+                {**NO, **dict.fromkeys(answer(t), True), "n": n, "summary": t, "reason": "r"}
+                for n, t in enumerate(titles, 1)
+            ]})
 
     async def enrich(self, items):
         pass

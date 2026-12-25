@@ -110,8 +110,13 @@ class AIConfig(BaseModel):
     max_tokens: int = 4096
     # Anthropic only: "low" to "max"; the model's own default when unset
     effort: Optional[str] = None
+    # Anthropic only: use the half-price Message Batches API and wait for it at most this long in
+    # one run, then ask directly (0 = always ask directly)
+    batch_wait_minutes: float = Field(default=0, ge=0)
     throttle_sec: float = 0.0
     analysis_concurrency: int = 1
+    # Items judged in one request
+    analysis_group_size: int = Field(default=1, ge=1)
     enrichment_concurrency: int = 1
     languages: List[str] = Field(default_factory=lambda: ["en"])
     # Azure OpenAI specific; required when provider == AZURE

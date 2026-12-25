@@ -60,7 +60,8 @@ jobs:
           EFFORT: ${{ matrix.effort }}
         run: |
           jq '.ai |= (del(.base_url, .temperature) + {provider: "anthropic", model: env.CHOOSE,
-            enrichment_model: env.WRITE, api_key_env: "ANTHROPIC_API_KEY", max_tokens: 16000, effort: env.EFFORT})' \
+            enrichment_model: env.WRITE, api_key_env: "ANTHROPIC_API_KEY", max_tokens: 16000, effort: env.EFFORT,
+            batch_wait_minutes: 0})' \
             data/config.github.json > data/config.json
 
       - name: Run Horizon

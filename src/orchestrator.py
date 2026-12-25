@@ -12,7 +12,7 @@ import httpx
 from rich.console import Console
 
 from .models import Config, ContentItem
-from .selection import ALSO, apply_rules, decision_records, is_must
+from .selection import ALSO, apply_rules, decision_records, is_must, reuse_rejections
 from .storage.manager import StorageManager
 from .services.email import EmailManager
 from .services.webhook import WebhookNotifier
@@ -118,12 +118,15 @@ class HorizonOrchestrator:
             apply_rules(merged_items, self.config.filtering.rules)
             must_items = [i for i in merged_items if is_must(i)]
             also_items = [i for i in merged_items if i.metadata.get("rule_action") == ALSO]
-            undecided = [i for i in merged_items if "rule_action" not in i.metadata]
+            open_items = [i for i in merged_items if "rule_action" not in i.metadata]
+            reuse_rejections(open_items, self.storage.load_previous_decisions())
+            remembered = [i for i in open_items if i.metadata.get("remembered")]
+            undecided = [i for i in open_items if not i.metadata.get("remembered")]
             for item in must_items:
                 self.console.print(f"📌 {item.metadata['rule']}: {item.title}", markup=False)
             self.console.print(
                 f"📏 Rules: {len(must_items)} always in, {len(also_items)} only listed, "
-                f"{len(undecided)} for the AI\n"
+                f"{len(remembered)} rejected before, {len(undecided)} for the AI\n"
             )
 
             # 4. Analyze with AI

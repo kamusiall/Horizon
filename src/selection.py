@@ -1,13 +1,17 @@
 """Fixed rules around the AI: which items skip it, what text it reads, how its answers count."""
 
+import hashlib
 import html
 import re
 from typing import Iterable, List, Optional
 
+from .ai.prompts import CONTENT_ANALYSIS_SYSTEM
 from .models import ContentItem, SelectionRule
 
 MUST = "must"  # always in the briefing, whatever the AI thinks
 ALSO = "also"  # only a link under "Also released", never sent to the AI
+
+REJECTED_BEFORE = "out: rejected in an earlier run"
 
 QUESTIONS = ("on_topic", "needs_action", "new_capability", "useful_practice", "routine")
 
@@ -88,6 +92,34 @@ def checklist_score(answers: dict) -> float:
     return float(min(points, 10))
 
 
+def fingerprint(item: ContentItem) -> str:
+    """Changes when the item's own text or the questions change; comments do not count."""
+    text = plain_text((item.content or "").split("--- Top Comments ---")[0])
+    return hashlib.sha256("\0".join((CONTENT_ANALYSIS_SYSTEM, item.title, text)).encode()).hexdigest()[:16]
+
+
+def _points(item: ContentItem) -> float:
+    return item.metadata.get("score") or 0
+
+
+def reuse_rejections(items: List[ContentItem], previous: List[dict]) -> None:
+    """Keep the last run's rejection unless the text changed or the item's points doubled."""
+    rejected = {
+        p.get("id"): p for p in previous
+        if p.get("answers") and p.get("decision") in ("out", REJECTED_BEFORE)
+    }
+    for item in items:
+        before = rejected.get(item.id)
+        if not before or before.get("fingerprint") != fingerprint(item):
+            continue
+        points = before.get("points") or 0
+        if _points(item) and _points(item) >= 2 * points:
+            continue
+        item.metadata.update(remembered=True, checklist=before["answers"], judged_points=points)
+        item.ai_score = before.get("score") or 0.0
+        item.ai_reason = before.get("reason")
+
+
 def decision_records(
     items: List[ContentItem], passed: List[ContentItem], unique: List[ContentItem],
     selected: List[ContentItem], text_limit: int,
@@ -104,11 +136,16 @@ def decision_records(
             return "out: over the limit"
         if item.id in passed_ids:
             return "out: same story as another"
+        if item.metadata.get("remembered"):
+            return REJECTED_BEFORE
         return "out"
 
     return [
         {
             "decision": decision(item),
+            "id": item.id,
+            "fingerprint": fingerprint(item),
+            "points": item.metadata.get("judged_points", _points(item)),
             "title": item.title,
             "url": str(item.url),
             "source": item.metadata.get("feed_name") or item.source_type.value,
