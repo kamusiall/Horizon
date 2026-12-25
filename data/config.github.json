@@ -294,7 +294,107 @@
     },
     "default_group": "other",
     "default_group_limit": null,
-    "skip_published_days": 7
+    "skip_published_days": 7,
+    "rules": [
+      {
+        "name": "Home Assistant monthly release",
+        "action": "must",
+        "feeds": [
+          "Home Assistant blog"
+        ],
+        "title": "^20\\d\\d\\.\\d{1,2}: "
+      },
+      {
+        "name": "Home Assistant security notice",
+        "action": "must",
+        "feeds": [
+          "Home Assistant blog"
+        ],
+        "title": "(?i)security (update|fix|release|notice|advisor)|vulnerabilit"
+      },
+      {
+        "name": "New or retired Codex model",
+        "action": "must",
+        "feeds": [
+          "Codex changelog"
+        ],
+        "title": "\\bGPT-\\d"
+      },
+      {
+        "name": "New Claude model",
+        "action": "must",
+        "feeds": [
+          "Claude Code changelog"
+        ],
+        "text": "(?m)^\\W*Added (support for )?Claude (Opus|Sonnet|Haiku|Fable) \\d"
+      },
+      {
+        "name": "New Claude or GPT model",
+        "action": "must",
+        "sources": [
+          "hackernews"
+        ],
+        "title": "^(Introducing )?(Claude (Opus|Sonnet|Haiku|Fable) [\\d.]+|GPT-[\\d.]+( \\w+)?)$"
+      },
+      {
+        "name": "Security fix",
+        "action": "must",
+        "sources": [
+          "github"
+        ],
+        "text": "(?im)\\bCVE-\\d{4}-\\d+|\\bGHSA-\\w{4}-|^\\W*security (update|fix|patch|release)|\\bsecurity release\\b"
+      },
+      {
+        "name": "Breaking change",
+        "action": "must",
+        "sources": [
+          "github"
+        ],
+        "text": "(?im)^#+.*\\bbreaking changes?\\b|(?-i:\\bBREAKING CHANGE)|\\bincludes breaking changes\\b"
+      },
+      {
+        "name": "Same release under another package name",
+        "action": "also",
+        "sources": [
+          "github"
+        ],
+        "title": "^strands-agents/sdk-python released (?!python/)|^microsoft/agent-framework released dotnet-"
+      },
+      {
+        "name": "Covered by the Home Assistant blog",
+        "action": "also",
+        "sources": [
+          "github"
+        ],
+        "title": "^home-assistant/core released \\d+\\.\\d+\\.0$"
+      },
+      {
+        "name": "Routine patch release",
+        "action": "also",
+        "sources": [
+          "github"
+        ],
+        "title": "^(?!obra/|mattpocock/skills).*\\d+\\.\\d+\\.[1-9]\\d*$",
+        "not_text": "(?im)^\\W*(:\\w+:\\W*)?(new features?|features?|added|improved|changed|deprecated|removed|minor changes)\\b"
+      },
+      {
+        "name": "Routine patch release",
+        "action": "also",
+        "feeds": [
+          "Codex changelog"
+        ],
+        "title": "^Codex CLI Release: \\d+\\.\\d+\\.[1-9]\\d*$",
+        "not_text": "(?im)^\\W*(new features?|added|improved|changed|deprecated|removed)\\b"
+      },
+      {
+        "name": "Routine patch release",
+        "action": "also",
+        "feeds": [
+          "Claude Code changelog"
+        ],
+        "text": "^\\W*Bug fixes and reliability improvements\\W*$"
+      }
+    ]
   },
   "webhook": {
     "enabled": false,

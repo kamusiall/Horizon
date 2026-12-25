@@ -1,7 +1,7 @@
 """Daily summary generation — pure programmatic rendering."""
 
 import re
-from typing import List, Dict
+from typing import Dict, List, Sequence
 
 from ..models import ContentItem
 
@@ -25,6 +25,7 @@ LABELS = {
         "discussion": "Discussion",
         "references": "References",
         "tags": "Tags",
+        "also_released": "Also released",
         "selected_items": "From {total} items, {selected} important content pieces were selected",
         "empty_analyzed": "Analyzed {total} items, but none met the importance threshold.",
         "empty_body": (
@@ -45,6 +46,7 @@ LABELS = {
         "discussion": "社区讨论",
         "references": "参考链接",
         "tags": "标签",
+        "also_released": "其他发布",
         "selected_items": "从 {total} 条内容中筛选出 {selected} 条重要资讯。",
         "empty_analyzed": "已分析 {total} 条内容，但没有达到重要性阈值的条目。",
         "empty_body": (
@@ -73,6 +75,7 @@ class DailySummarizer:
         date: str,
         total_fetched: int,
         language: str = "en",
+        also_released: Sequence[ContentItem] = (),
     ) -> str:
         """Generate daily summary in Markdown format.
 
@@ -83,14 +86,16 @@ class DailySummarizer:
             date: Date string (YYYY-MM-DD)
             total_fetched: Total number of items fetched before filtering
             language: Output language, either "en" or "zh"
+            also_released: Routine releases, listed as links only
 
         Returns:
             str: Markdown formatted summary
         """
         labels = LABELS.get(language, LABELS["en"])
+        also = self._format_also_released(also_released, labels)
 
         if not items:
-            return self._generate_empty_summary(date, total_fetched, labels)
+            return self._generate_empty_summary(date, total_fetched, labels) + also
 
         header = (
             f"# {labels['header']} - {date}\n\n"
@@ -111,7 +116,21 @@ class DailySummarizer:
 
         parts = [self._format_item(item, labels, language, i + 1) for i, item in enumerate(items)]
 
-        return header + toc + "".join(parts)
+        return header + toc + "".join(parts) + also
+
+    @staticmethod
+    def _format_also_released(items: Sequence[ContentItem], labels: dict) -> str:
+        """List routine releases. The repeat filter reads these lines: keep "- [title](url) "."""
+        if not items:
+            return ""
+        lines = []
+        for item in items:
+            title = item.title.replace("[", "(").replace("]", ")")
+            if re.fullmatch(r"[\d.]+", title) and item.metadata.get("feed_name"):
+                title = f"{item.metadata['feed_name']} {title}"
+            when = item.published_at or item.updated_at
+            lines.append(f"- [{title}]({item.url}) " + (f"· {when:%b} {when.day}" if when else "·"))
+        return f"\n## {labels['also_released']}\n\n" + "\n".join(lines) + "\n"
 
     def generate_webhook_overview(
         self,

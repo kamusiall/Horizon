@@ -5,37 +5,34 @@ title: Scoring System
 
 # Scoring System
 
-After fetching content from all sources, Horizon uses an AI model to score each item on a 0-10 scale. This determines what appears in the daily summary.
+Fixed rules decide the clear cases. For the rest, an AI model answers five yes/no questions and
+fixed code (`src/selection.py`) turns the answers into a score.
 
 ## Pipeline
 
-1. **Batch processing** — Items are scored in batches of 10 with a progress bar. Failed items receive a score of 0.
-2. **Content preparation** — For each item, the content is truncated (800 chars if comments are present, 1000 otherwise) and engagement metrics are assembled from metadata (HN score, Reddit upvote ratio, etc.).
-3. **AI analysis** — The prepared content is sent to the configured AI model (temperature 0.3) with a system prompt defining the scoring criteria.
-4. **Response parsing** — The AI response is parsed as JSON (with fallbacks for code-block-wrapped JSON). Each item gets: `ai_score` (float), `ai_reason` (string), `ai_summary` (string), and `ai_tags` (list).
-5. **Retry** — Failed AI calls are retried up to 3 times with exponential backoff (2-10 seconds).
+1. **Rules** (`filtering.rules`) — `must` items are always in the briefing: they skip the AI's judgement and the limits, and the AI cannot drop them as duplicates of another story. `also` items appear only as links under "Also released".
+2. **Content preparation** — HTML tags and link addresses are removed. The AI reads the first 6000 characters, plus later lines that mention security, breaking changes or removals.
+3. **Checklist** — The AI answers the questions below. A missing or unclear answer is asked again, up to 3 times; then the item scores 0.
+4. **Decision** — Items scoring at least `filtering.ai_score_threshold` pass.
 
-## Scoring Scale
+## Checklist
 
-| Score | Tier | Description |
-|-------|------|-------------|
-| 9-10 | Groundbreaking | Major breakthroughs, paradigm shifts, major version releases, significant research breakthroughs |
-| 7-8 | High Value | Important developments, technical deep-dives, novel approaches, insightful analysis, valuable tools |
-| 5-6 | Interesting | Incremental improvements, useful tutorials, moderate community interest |
-| 3-4 | Low Priority | Minor updates, common knowledge, overly promotional |
-| 0-2 | Noise | Spam, off-topic, trivial updates |
+| Question | Points |
+|----------|--------|
+| `on_topic`: about the reader's topics? | no: the score is 1 and nothing else counts; yes: 5 |
+| `routine`: only small fixes or promotion? | yes, and no action needed: the score is 3 |
+| `needs_action`: must a user do something? | +3 |
+| `new_capability`: something new to do or choose? | +2 |
+| `useful_practice`: a lesson the reader can apply? | +1 |
 
-## Scoring Factors
+With a threshold of 6, an on-topic item needs one more yes. The reader's topics are in
+`CONTENT_ANALYSIS_SYSTEM` (`src/ai/prompts.py`).
 
-The AI evaluates each item based on:
+## Saved decisions
 
-- **Technical depth and novelty** — original ideas, new techniques, research contributions
-- **Potential impact** — how broadly this affects software engineering, AI/ML, or systems research
-- **Quality of writing/presentation** — clarity, structure, thoroughness
-- **Community discussion** — insightful comments, diverse viewpoints, substantive debates
-- **Engagement signals** — high upvotes/favorites paired with substantive discussion (not just raw numbers)
-
-Engagement metadata is source-specific: HN provides score and comment count, Reddit provides upvote ratio and comment count.
+Each run writes `data/decisions/<date>.json`: for every item the decision, the rule or answers
+behind it, and the text it was based on. In GitHub Actions it is the run's `decisions` file, kept
+for 90 days.
 
 ## Filtering
 
@@ -64,8 +61,6 @@ scoring and filtering behave as before.
 `skip_published_days` (default: `0`, off) drops items whose URL was already published in a
 briefing in `docs/_posts` during the last N days, so the time window can be longer than the
 interval between runs without repeating news.
-
-Items scoring 9.0 or above are featured in the "Today's Highlights" section of the summary.
 
 ## Enrichment
 

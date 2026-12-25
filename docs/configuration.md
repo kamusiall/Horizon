@@ -394,13 +394,7 @@ No API key is required.
 
 ## Filtering
 
-Content is scored 0-10:
-
-- **9-10**: Groundbreaking - Major breakthroughs, paradigm shifts
-- **7-8**: High Value - Important developments, deep technical content
-- **5-6**: Interesting - Worth knowing but not urgent
-- **3-4**: Low Priority - Generic or routine content
-- **0-2**: Noise - Spam, off-topic, or trivial
+Rules decide some items; the rest are scored 0-10 from a checklist (see [Scoring](scoring.md)).
 
 ```json
 {
@@ -450,6 +444,25 @@ the default group.
 If the same category appears in multiple groups, Horizon logs a warning and uses
 the first group in configuration order. Omitting both `category_groups` and
 `max_items` preserves the previous filtering behavior.
+
+### Rules
+
+`filtering.rules` decides items without the AI. The first rule whose every condition fits wins.
+
+```json
+{
+  "filtering": {
+    "rules": [
+      {"name": "Security fix", "action": "must", "sources": ["github"], "text": "\\bCVE-\\d{4}-\\d+"},
+      {"name": "Routine patch release", "action": "also", "title": "\\d+\\.\\d+\\.[1-9]\\d*$"}
+    ]
+  }
+}
+```
+
+- `action`: `must` (always in the briefing) or `also` (only a link under "Also released")
+- `sources`, `feeds`, `categories`: source types, RSS feed names and source categories
+- `title`, `text`, `not_text`: regular expressions searched in the title or the text; `not_text` must not match
 
 ## Environment Variable Substitution
 
