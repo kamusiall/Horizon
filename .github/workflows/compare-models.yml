@@ -5,6 +5,11 @@ name: Compare Claude models
 # (Workload Identity Federation); Anthropic accepts this only from the main branch.
 on:
   workflow_dispatch:
+    inputs:
+      versions:
+        description: 'JSON list: name, model that chooses, model that writes, effort (low to max)'
+        required: true
+        default: '[{"name": "haiku-sonnet-low", "choose": "claude-haiku-5-5", "write": "claude-sonnet-5-6", "effort": "low"}]'
 
 permissions: {}
 
@@ -18,10 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: haiku-sonnet, choose: claude-haiku-5-5, write: claude-sonnet-5-6}
-          - {name: haiku-opus, choose: claude-haiku-5-5, write: claude-opus-5-6}
-          - {name: sonnet-opus, choose: claude-sonnet-5-6, write: claude-opus-5-6}
+        include: ${{ fromJSON(inputs.versions) }}
 
     steps:
       - name: Checkout code
@@ -55,9 +57,10 @@ jobs:
         env:
           CHOOSE: ${{ matrix.choose }}
           WRITE: ${{ matrix.write }}
+          EFFORT: ${{ matrix.effort }}
         run: |
           jq '.ai |= (del(.base_url, .temperature) + {provider: "anthropic", model: env.CHOOSE,
-            enrichment_model: env.WRITE, api_key_env: "ANTHROPIC_API_KEY", max_tokens: 16000, effort: "low"})' \
+            enrichment_model: env.WRITE, api_key_env: "ANTHROPIC_API_KEY", max_tokens: 16000, effort: env.EFFORT})' \
             data/config.github.json > data/config.json
 
       - name: Run Horizon
