@@ -45,12 +45,16 @@ Set the optional `ai.enrichment_model` to write the summaries with a different m
 {
   "ai": {
     "provider": "anthropic",
-    "model": "claude-sonnet-4.5-20250929",
+    "model": "claude-sonnet-5-6",
     "api_key_env": "ANTHROPIC_API_KEY",
+    "max_tokens": 16000,
+    "effort": "low",
     "throttle_sec": 0
   }
 }
 ```
+
+`max_tokens` includes the model's thinking, so keep it well above the length of the answer. `temperature` is not sent, because current Claude models reject it. Without an API key, `ANTHROPIC_AUTH_TOKEN` is used if it is set.
 
 **OpenAI**:
 

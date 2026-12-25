@@ -113,16 +113,20 @@ class AnthropicClient(AIClient):
         """
         self.config = config
 
-        api_key = _resolve_api_key(config)
-
-        kwargs = {"api_key": api_key}
+        # Without a key, a short-lived access token from a keyless sign-in is used
+        # (Workload Identity Federation, see .github/workflows/compare-models.yml).
+        auth_token = os.getenv("ANTHROPIC_AUTH_TOKEN")
+        if auth_token and not os.getenv(config.api_key_env):
+            kwargs = {"auth_token": auth_token}
+        else:
+            kwargs = {"api_key": _resolve_api_key(config)}
         if config.base_url:
             kwargs["base_url"] = config.base_url
 
         self.client = AsyncAnthropic(**kwargs)
         self.model = config.model
-        self.temperature = config.temperature
         self.max_tokens = config.max_tokens
+        self.effort = config.effort
 
     async def complete(
         self,
@@ -136,21 +140,19 @@ class AnthropicClient(AIClient):
         Args:
             system: System prompt
             user: User prompt
-            temperature: Sampling temperature
-            max_tokens: Maximum tokens to generate
+            temperature: Ignored; current Claude models reject it
+            max_tokens: Maximum tokens to generate, thinking included
 
         Returns:
             str: Generated text
         """
-        temperature = self.temperature if temperature is None else temperature
-        max_tokens = self.max_tokens if max_tokens is None else max_tokens
-
+        kwargs = {"output_config": {"effort": self.effort}} if self.effort else {}
         message = await self.client.messages.create(
             model=self.model,
-            max_tokens=max_tokens,
-            temperature=temperature,
+            max_tokens=self.max_tokens if max_tokens is None else max_tokens,
             system=system,
-            messages=[{"role": "user", "content": user}]
+            messages=[{"role": "user", "content": user}],
+            **kwargs,
         )
         usage = getattr(message, "usage", None)
         if usage is not None:
@@ -159,7 +161,11 @@ class AnthropicClient(AIClient):
                 input_tokens=getattr(usage, "input_tokens", 0),
                 output_tokens=getattr(usage, "output_tokens", 0),
             )
-        return message.content[0].text
+        # A thinking block may come before the text.
+        text = "".join(block.text for block in message.content if block.type == "text")
+        if message.stop_reason in ("refusal", "max_tokens") or not text:
+            raise ValueError(f"Empty response or cut-off answer from {self.model}: {message.stop_reason}")
+        return text
 
 
 class OpenAIClient(AIClient):
