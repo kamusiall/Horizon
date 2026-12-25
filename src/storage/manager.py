@@ -125,6 +125,14 @@ class StorageManager:
         path.write_text(json.dumps(records, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         return path
 
+    def load_previous_decisions(self) -> list:
+        """Decisions of the last run, if the workflow restored them; anything unreadable is ignored."""
+        try:
+            records = json.loads((self.data_dir / "previous_decisions.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [r for r in records if isinstance(r, dict)] if isinstance(records, list) else []
+
     def load_subscribers(self) -> list:
         """Loads the list of email subscribers."""
         subscribers_path = self.data_dir / "subscribers.json"

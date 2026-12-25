@@ -154,7 +154,9 @@ def test_run_applies_balanced_digest_before_enrichment(tmp_path, monkeypatch) ->
             },
         ),
     )
-    storage = SimpleNamespace(save_decisions=lambda date, records: None)
+    storage = SimpleNamespace(
+        save_decisions=lambda date, records: None, load_previous_decisions=lambda: [],
+    )
     orchestrator = HorizonOrchestrator(config, storage)
     items = [
         make_item("ai", 9.0, "ai"),

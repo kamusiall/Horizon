@@ -20,8 +20,9 @@ jobs:
   # Reads untrusted web content, so its token cannot write to the repository.
   summarize:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     permissions:
+      actions: read  # to download the last run's decisions
       contents: read
       id-token: write  # lets GitHub vouch for this run to Anthropic
     outputs:
@@ -44,6 +45,16 @@ jobs:
             fi
           done
 
+      - name: Restore the last decisions   # stories rejected then are not judged again
+        continue-on-error: true  # without them every story is judged
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow daily-summary.yml --branch main \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run" -R "$GITHUB_REPOSITORY" --name decisions --dir "$RUNNER_TEMP/decisions"
+          mv "$RUNNER_TEMP"/decisions/*.json data/previous_decisions.json
+
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
@@ -61,7 +72,7 @@ jobs:
       - name: Run Horizon with Claude
         id: claude
         continue-on-error: true  # the next step takes over
-        timeout-minutes: 12
+        timeout-minutes: 50  # up to 35 of them waiting for half-price batches; the sign-in lasts 60
         env:
           GITHUB_TOKEN: ${{ github.token }}  # read-only here; raises the release API rate limit
           RULE: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
